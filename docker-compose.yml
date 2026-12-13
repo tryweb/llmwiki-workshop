@@ -1,0 +1,51 @@
+name: llmwiki
+services:
+  llmwiki-api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: llmwiki-api:local
+    working_dir: /app/api
+    command: ["bun", "src/index.ts"]
+    environment:
+      PORT: "8081"
+      KNOWLEDGE_ROOT: ${KNOWLEDGE_ROOT:-/knowledge}
+      LLM_URL: http://llmwiki-llm:4095
+      # 容器內仍叫 OPENCODE_SERVER_PASSWORD（opencode 認得）；值來自 .env 的 LLM_PASSWORD
+      OPENCODE_SERVER_PASSWORD: ${LLM_PASSWORD:-}
+      ASK_AGENT: ${ASK_AGENT:-plan}
+      ASK_MODEL: ${ASK_MODEL:-}
+      ASK_TIMEOUT_MS: ${ASK_TIMEOUT_MS:-90000}
+    volumes:
+      - ${KNOWLEDGE_HOST_PATH:-./docs/knowledge}:/knowledge:ro
+    networks:
+      - llmwiki_interop
+    # api 不對外發佈:只經 llmwiki_interop 被 web 反代,無 host port 衝突
+  llmwiki-llm:
+    build:
+      context: ./apps/llm
+      dockerfile: Dockerfile
+    image: llmwiki-llm:local
+    environment:
+      # 同上：值來自 .env 的 LLM_PASSWORD，避免被 shell 同名變數覆蓋
+      OPENCODE_SERVER_PASSWORD: ${LLM_PASSWORD:-}
+    env_file:
+      - path: .env
+        required: false
+    networks:
+      - llmwiki_interop
+    # 無 ports:只走內網,只有 llmwiki-api 能連 http://llmwiki-llm:4095
+  llmwiki-web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    image: llmwiki-web:local
+    networks:
+      - llmwiki_interop
+    ports:
+      - "${LLMWIKI_WEB_PORT:-8090}:80"
+    depends_on:
+      - llmwiki-api
+networks:
+  llmwiki_interop:
+    external: true
